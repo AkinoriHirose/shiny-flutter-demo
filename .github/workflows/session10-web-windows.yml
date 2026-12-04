@@ -1,0 +1,623 @@
+# Shiny-lab / Flutter Seminar Session 10
+
+# Build Web and Windows, publish to GitHub Pages and Releases.
+
+
+
+name: Session 10 - Build Web, Windows and Deploy Pages
+
+
+
+on:
+
+push:
+
+branches: [main]
+
+paths:
+
+- 'lib/main.dart'
+
+- 'lib/session10_main.dart'
+
+- '.github/workflows/session10-web-windows.yml'
+
+workflow_dispatch:
+
+
+
+permissions:
+
+contents: read
+
+
+
+env:
+
+FLUTTER_VERSION: '3.50.1'
+
+
+
+concurrency:
+
+group: session10-multiplatform-${{ github.ref }}
+
+cancel-in-progress: false
+
+
+
+jobs:
+
+
+
+# ==========================================================
+
+# Web build
+
+# ==========================================================
+
+
+
+build-web:
+
+name: Build Flutter Web and prepare GitHub Pages
+
+runs-on: ubuntu-24.04
+
+timeout-minutes: 45
+
+
+
+permissions:
+
+contents: read
+
+pages: read
+
+
+
+steps:
+
+- name: Checkout source code
+
+uses: actions/checkout@v7
+
+
+
+- name: Configure GitHub Pages
+
+id: pages
+
+uses: actions/configure-pages@v5
+
+
+
+- name: Prepare Flutter SDK
+
+uses: subosito/flutter-action@v2
+
+with:
+
+channel: stable
+
+flutter-version: ${{ env.FLUTTER_VERSION }}
+
+cache: true
+
+
+
+- name: Check Flutter version
+
+run: flutter --version
+
+
+
+# ------------------------------------------------------
+
+# Session 07 - Preserve existing Web application
+
+# ------------------------------------------------------
+
+
+
+- name: Create Session 07 Web project
+
+shell: bash
+
+run: |
+
+test -f lib/main.dart
+
+
+
+flutter create \
+
+--platforms=web \
+
+--org org.example \
+
+--project-name=session07_demo \
+
+app07
+
+
+
+cp lib/main.dart app07/lib/main.dart
+
+
+
+- name: Build Session 07 Web
+
+working-directory: app07
+
+env:
+
+BASE_PATH: ${{ steps.pages.outputs.base_path }}
+
+run: |
+
+flutter build web --release \
+
+--base-href "${BASE_PATH}/"
+
+
+
+# ------------------------------------------------------
+
+# Session 10 - Earthquake API viewer
+
+# ------------------------------------------------------
+
+
+
+- name: Create Session 10 Web project
+
+shell: bash
+
+run: |
+
+flutter create \
+
+--platforms=web \
+
+--org org.example \
+
+--project-name=session10_quakes \
+
+app10
+
+
+
+cp lib/session10_main.dart app10/lib/main.dart
+
+
+
+cd app10
+
+flutter pub add 'http:1.6.0' 'material_ui:1.12.0'
+
+
+
+- name: Analyze Session 10 Dart source
+
+working-directory: app10
+
+run: flutter analyze --no-fatal-infos lib/main.dart
+
+
+
+- name: Build Session 10 Web
+
+working-directory: app10
+
+env:
+
+BASE_PATH: ${{ steps.pages.outputs.base_path }}
+
+run: |
+
+flutter build web --release \
+
+--base-href "${BASE_PATH}/session10/"
+
+
+
+# ------------------------------------------------------
+
+# Package Web application
+
+# ------------------------------------------------------
+
+
+
+- name: Package Session 10 Web
+
+shell: bash
+
+working-directory: app10/build/web
+
+run: |
+
+test -f index.html
+
+zip -r ../../../session10-quakes-web.zip .
+
+
+
+- name: Upload Web ZIP artifact
+
+uses: actions/upload-artifact@v7
+
+with:
+
+name: session10-quakes-web
+
+path: session10-quakes-web.zip
+
+if-no-files-found: error
+
+retention-days: 7
+
+
+
+# ------------------------------------------------------
+
+# Combine both Web applications
+
+# ------------------------------------------------------
+
+
+
+- name: Prepare GitHub Pages website
+
+shell: bash
+
+run: |
+
+mkdir -p site/session10
+
+
+
+# Session 07 remains at the original URL.
+
+cp -a app07/build/web/. site/
+
+
+
+# Session 10 is published to a subdirectory.
+
+cp -a app10/build/web/. site/session10/
+
+
+
+touch site/.nojekyll
+
+
+
+# Check both applications.
+
+test -f site/index.html
+
+test -f site/session10/index.html
+
+
+
+echo "GitHub Pages files:"
+
+ls -lh site
+
+ls -lh site/session10
+
+
+
+- name: Upload GitHub Pages artifact
+
+uses: actions/upload-pages-artifact@v5
+
+with:
+
+path: site
+
+
+
+# ==========================================================
+
+# Windows native build
+
+# ==========================================================
+
+
+
+build-windows:
+
+name: Build Flutter Windows x64
+
+runs-on: windows-2022
+
+timeout-minutes: 45
+
+
+
+steps:
+
+- name: Checkout source code
+
+uses: actions/checkout@v7
+
+
+
+- name: Prepare Flutter SDK
+
+uses: subosito/flutter-action@v2
+
+with:
+
+channel: stable
+
+flutter-version: ${{ env.FLUTTER_VERSION }}
+
+cache: true
+
+
+
+- name: Check Flutter environment
+
+run: |
+
+flutter --version
+
+flutter config --enable-windows-desktop
+
+flutter doctor -v
+
+
+
+- name: Create Windows project
+
+shell: pwsh
+
+run: |
+
+$ErrorActionPreference = "Stop"
+
+$PSNativeCommandUseErrorActionPreference = $true
+
+
+
+flutter create --platforms=windows --org org.example --project-name=session10_quakes app
+
+
+
+Copy-Item lib/session10_main.dart app/lib/main.dart -Force
+
+
+
+Set-Location app
+
+
+
+flutter pub add 'http:1.6.0' 'material_ui:1.12.0'
+
+
+
+- name: Analyze Dart source
+
+working-directory: app
+
+run: flutter analyze --no-fatal-infos lib/main.dart
+
+
+
+- name: Build Windows application
+
+working-directory: app
+
+run: flutter build windows --release
+
+
+
+- name: Package Windows application
+
+shell: pwsh
+
+run: |
+
+$releaseDir = "app/build/windows/x64/runner/Release"
+
+
+
+if (!(Test-Path "$releaseDir/session10_quakes.exe")) {
+
+throw "Windows executable not found."
+
+}
+
+
+
+if (!(Test-Path "$releaseDir/flutter_windows.dll")) {
+
+throw "Flutter Windows DLL not found."
+
+}
+
+
+
+if (!(Test-Path "$releaseDir/data")) {
+
+throw "Flutter data directory not found."
+
+}
+
+
+
+Compress-Archive `
+
+-Path "$releaseDir/*" `
+
+-DestinationPath "session10-quakes-windows-x64.zip" `
+
+-Force
+
+
+
+- name: Upload Windows artifact
+
+uses: actions/upload-artifact@v7
+
+with:
+
+name: session10-quakes-windows-x64
+
+path: session10-quakes-windows-x64.zip
+
+if-no-files-found: error
+
+retention-days: 7
+
+
+
+# ==========================================================
+
+# Deploy GitHub Pages
+
+# ==========================================================
+
+
+
+deploy-pages:
+
+name: Deploy Web applications to GitHub Pages
+
+needs: build-web
+
+runs-on: ubuntu-24.04
+
+if: github.ref == 'refs/heads/main'
+
+
+
+permissions:
+
+contents: read
+
+pages: write
+
+id-token: write
+
+
+
+concurrency:
+
+group: pages
+
+cancel-in-progress: false
+
+
+
+environment:
+
+name: github-pages
+
+url: ${{ steps.deployment.outputs.page_url }}
+
+
+
+steps:
+
+- name: Deploy to GitHub Pages
+
+id: deployment
+
+uses: actions/deploy-pages@v5
+
+
+
+- name: Show published URLs
+
+env:
+
+PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+
+shell: bash
+
+run: |
+
+BASE_URL="${PAGE_URL%/}"
+
+
+
+echo "## Published Web Applications" >> "$GITHUB_STEP_SUMMARY"
+
+echo "" >> "$GITHUB_STEP_SUMMARY"
+
+echo "- [Session 07](${BASE_URL}/)" >> "$GITHUB_STEP_SUMMARY"
+
+echo "- [Session 10](${BASE_URL}/session10/)" >> "$GITHUB_STEP_SUMMARY"
+
+
+
+# ==========================================================
+
+# Publish GitHub Releases
+
+# ==========================================================
+
+
+
+publish-release:
+
+name: Publish Web and Windows packages
+
+needs: [build-web, build-windows]
+
+runs-on: ubuntu-24.04
+
+if: github.ref == 'refs/heads/main'
+
+
+
+permissions:
+
+contents: write
+
+
+
+steps:
+
+- name: Download build artifacts
+
+uses: actions/download-artifact@v7
+
+with:
+
+pattern: session10-quakes-*
+
+path: dist
+
+merge-multiple: true
+
+
+
+- name: Publish GitHub Release
+
+uses: softprops/action-gh-release@v3
+
+with:
+
+tag_name: session10-multiplatform-${{ github.run_number }}
+
+name: "Session 10 Web and Windows (Build #${{ github.run_number }})"
+
+target_commitish: ${{ github.sha }}
+
+prerelease: true
+
+generate_release_notes: true
+
+fail_on_unmatched_files: true
+
+files: |
+
+dist/session10-quakes-web.zip
+
+dist/session10-quakes-windows-x64.zip
